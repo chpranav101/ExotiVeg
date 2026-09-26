@@ -1,0 +1,230 @@
+/* =====================================================
+   GENERAL
+===================================================== */
+
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f8faf6;
+    color: #263b25;
+}
+
+a {
+    text-decoration: none;
+}
+
+
+/* =====================================================
+   NAVBAR
+===================================================== */
+
+.navbar-brand {
+    color: #263b25;
+}
+
+.navbar-brand span {
+    color: #6a9b45;
+}
+
+.nav-link {
+    color: #3f493d;
+    margin: 0 8px;
+}
+
+.nav-link:hover,
+.nav-link.active {
+    color: #6a9b45;
+}
+
+
+/* =====================================================
+   HERO
+===================================================== */
+
+.hero-section {
+    background: linear-gradient(
+        135deg,
+        #edf5e7,
+        #f8faf6
+    );
+}
+
+.min-vh-75 {
+    min-height: 75vh;
+}
+
+.tracking {
+    letter-spacing: 3px;
+}
+
+.hero-title {
+    color: #263b25;
+}
+
+.hero-title span {
+    color: #6a9b45;
+}
+
+.hero-vegetables {
+    font-size: 85px;
+    line-height: 1.6;
+    transform: rotate(-3deg);
+}
+
+
+/* =====================================================
+   FEATURES
+===================================================== */
+
+.feature-icon {
+    font-size: 35px;
+    color: #6a9b45;
+}
+
+
+/* =====================================================
+   PRODUCTS
+===================================================== */
+
+.product-card {
+    transition: all 0.3s ease;
+    overflow: hidden;
+}
+
+.product-card:hover {
+    transform: translateY(-7px);
+}
+
+.product-image {
+    height: 220px;
+    background-color: #eef5e8;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    font-size: 90px;
+}
+
+
+/* Product image */
+
+/* =====================================================
+   PRODUCT IMAGE
+===================================================== */
+
+.product-db-image {
+    width: 100%;
+    height: 250px;
+    object-fit: cover;
+}
+
+
+/* =====================================================
+   PRODUCT PLACEHOLDER
+===================================================== */
+
+.product-placeholder {
+    height: 250px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background-color: #f1f8f3;
+
+    color: #198754;
+
+    font-size: 60px;
+}
+
+
+/* =====================================================
+   PRODUCT CARD
+===================================================== */
+
+.product-card {
+    overflow: hidden;
+
+    transition: transform 0.3s ease,
+                box-shadow 0.3s ease;
+}
+
+
+.product-card:hover {
+    transform: translateY(-6px);
+
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12) !important;
+}
+
+
+/* =====================================================
+   PRODUCT IMAGE HOVER
+===================================================== */
+
+.product-card img {
+    transition: transform 0.4s ease;
+}
+
+
+.product-card:hover img {
+    transform: scale(1.05);
+}
+
+
+/* =====================================================
+   SEASONAL SECTION
+===================================================== */
+
+.season-section {
+    background-color: #eef5e8;
+}
+
+.season-visual {
+    font-size: 65px;
+}
+
+
+/* =====================================================
+   CTA
+===================================================== */
+
+.cta-section {
+    background-color: #e5efdc;
+}
+
+.cta-section p {
+    color: #6a9b45;
+    letter-spacing: 2px;
+}
+
+
+/* =====================================================
+   FOOTER
+===================================================== */
+
+.footer-link {
+    color: #adb5bd;
+}
+
+.footer-link:hover {
+    color: #6a9b45;
+}
+
+
+/* =====================================================
+   MOBILE
+===================================================== */
+
+@media (max-width: 768px) {
+
+    .hero-title {
+        font-size: 42px;
+    }
+
+    .hero-vegetables {
+        font-size: 55px;
+    }
+
+}
+
+
