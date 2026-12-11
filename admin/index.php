@@ -98,6 +98,147 @@ $stmt->execute();
 $totalSales = (float) $stmt->fetchColumn();
 
 
+/* =====================================================
+   SALES ANALYTICS
+===================================================== */
+
+$currentMonth = new DateTimeImmutable("first day of this month 00:00:00");
+$nextMonth = $currentMonth->modify("+1 month");
+$yearStart = new DateTimeImmutable("first day of January " . date("Y") . " 00:00:00");
+$chartStart = $currentMonth->modify("-11 months");
+
+$stmt = $conn->prepare("
+    SELECT
+        COALESCE(SUM(
+            CASE
+                WHEN created_at >= :month_start
+                AND created_at < :next_month
+                THEN total_amount ELSE 0
+            END
+        ), 0) AS month_sales,
+        SUM(
+            CASE
+                WHEN created_at >= :month_start_count
+                AND created_at < :next_month_count
+                THEN 1 ELSE 0
+            END
+        ) AS month_orders,
+        COALESCE(SUM(
+            CASE
+                WHEN created_at >= :year_start
+                AND created_at < :next_month_year
+                THEN total_amount ELSE 0
+            END
+        ), 0) AS year_sales
+    FROM orders
+    WHERE status != 'Cancelled'
+");
+
+$stmt->execute([
+    ":month_start" => $currentMonth->format("Y-m-d H:i:s"),
+    ":next_month" => $nextMonth->format("Y-m-d H:i:s"),
+    ":month_start_count" => $currentMonth->format("Y-m-d H:i:s"),
+    ":next_month_count" => $nextMonth->format("Y-m-d H:i:s"),
+    ":year_start" => $yearStart->format("Y-m-d H:i:s"),
+    ":next_month_year" => $nextMonth->format("Y-m-d H:i:s")
+]);
+
+$salesSummary = $stmt->fetch(PDO::FETCH_ASSOC);
+$monthSales = (float) $salesSummary["month_sales"];
+$monthOrders = (int) $salesSummary["month_orders"];
+$yearSales = (float) $salesSummary["year_sales"];
+$averageOrderValue = $monthOrders > 0
+    ? $monthSales / $monthOrders
+    : 0;
+
+
+/* Monthly revenue for the latest 12 months, excluding cancelled orders. */
+
+$stmt = $conn->prepare("
+    SELECT
+        DATE_FORMAT(created_at, '%Y-%m') AS sales_month,
+        SUM(total_amount) AS month_total
+    FROM orders
+    WHERE status != 'Cancelled'
+    AND created_at >= :chart_start
+    AND created_at < :chart_end
+    GROUP BY DATE_FORMAT(created_at, '%Y-%m')
+    ORDER BY sales_month
+");
+
+$stmt->execute([
+    ":chart_start" => $chartStart->format("Y-m-d H:i:s"),
+    ":chart_end" => $nextMonth->format("Y-m-d H:i:s")
+]);
+
+$monthlySalesResults = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$monthlySalesByMonth = [];
+
+foreach ($monthlySalesResults as $monthlySale) {
+    $monthlySalesByMonth[$monthlySale["sales_month"]] =
+        (float) $monthlySale["month_total"];
+}
+
+$salesChartLabels = [];
+$salesChartValues = [];
+
+for ($month = $chartStart; $month < $nextMonth; $month = $month->modify("+1 month")) {
+    $monthKey = $month->format("Y-m");
+    $salesChartLabels[] = $month->format("M Y");
+    $salesChartValues[] = $monthlySalesByMonth[$monthKey] ?? 0;
+}
+
+
+/* Order status breakdown for operations context. */
+
+$stmt = $conn->prepare("
+    SELECT status, COUNT(*) AS order_count
+    FROM orders
+    GROUP BY status
+    ORDER BY FIELD(status, 'Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled')
+");
+
+$stmt->execute();
+$orderStatusResults = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$orderStatusLabels = [];
+$orderStatusValues = [];
+$orderStatusColors = [
+    "Pending" => "#ffc107",
+    "Processing" => "#0dcaf0",
+    "Shipped" => "#0d6efd",
+    "Delivered" => "#198754",
+    "Cancelled" => "#dc3545"
+];
+$orderStatusChartColors = [];
+
+foreach ($orderStatusResults as $orderStatus) {
+    $orderStatusLabels[] = $orderStatus["status"];
+    $orderStatusValues[] = (int) $orderStatus["order_count"];
+    $orderStatusChartColors[] =
+        $orderStatusColors[$orderStatus["status"]] ?? "#6c757d";
+}
+
+
+/* Best-selling products by quantity from non-cancelled orders. */
+
+$stmt = $conn->prepare("
+    SELECT
+        order_items.product_name,
+        SUM(order_items.quantity) AS quantity_sold,
+        SUM(order_items.subtotal) AS product_sales
+    FROM order_items
+    INNER JOIN orders
+        ON order_items.order_id = orders.id
+    WHERE orders.status != 'Cancelled'
+    GROUP BY order_items.product_name
+    ORDER BY quantity_sold DESC, product_sales DESC
+    LIMIT 5
+");
+
+$stmt->execute();
+$topProducts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+
 /* Low Stock Products */
 
 $stmt = $conn->prepare("
@@ -254,6 +395,16 @@ $pageTitle = "Admin Dashboard | ExotiVeg";
             border-radius: 15px;
         }
 
+        .analytics-card {
+            border: none;
+            border-radius: 15px;
+        }
+
+        .analytics-chart {
+            position: relative;
+            min-height: 280px;
+        }
+
     </style>
 
 </head>
@@ -352,7 +503,7 @@ $pageTitle = "Admin Dashboard | ExotiVeg";
 
         <p class="text-muted mb-0">
 
-            Manage your ExotiVeg e-commerce platform from one place.
+                Review store performance and manage your ExotiVeg e-commerce platform.
 
         </p>
 
@@ -683,6 +834,283 @@ $pageTitle = "Admin Dashboard | ExotiVeg";
                             <i class="bi bi-exclamation-triangle"></i>
 
                         </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- =================================================
+         SALES ANALYTICS
+    ================================================== -->
+
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-3">
+
+        <div>
+
+            <h4 class="fw-bold mb-1">
+
+                <i class="bi bi-graph-up-arrow me-2 text-success"></i>
+
+                Sales Analytics
+
+            </h4>
+
+            <p class="text-muted mb-0">
+
+                Revenue excludes cancelled orders. Trends cover the latest 12 months.
+
+            </p>
+
+        </div>
+
+        <span class="text-muted small mt-2 mt-md-0">
+
+            Updated <?php echo date("d M Y, h:i A"); ?>
+
+        </span>
+
+    </div>
+
+
+    <div class="row g-4 mb-4">
+
+        <div class="col-md-6 col-xl-3">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-body d-flex justify-content-between align-items-center">
+
+                    <div>
+
+                        <p class="text-muted mb-1">Revenue This Month</p>
+
+                        <h3 class="fw-bold text-success mb-0">
+
+                            ₹<?php echo number_format($monthSales, 2); ?>
+
+                        </h3>
+
+                    </div>
+
+                    <div class="stat-icon bg-success-subtle text-success">
+
+                        <i class="bi bi-currency-rupee"></i>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-md-6 col-xl-3">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-body d-flex justify-content-between align-items-center">
+
+                    <div>
+
+                        <p class="text-muted mb-1">Orders This Month</p>
+
+                        <h3 class="fw-bold mb-0"><?php echo $monthOrders; ?></h3>
+
+                    </div>
+
+                    <div class="stat-icon bg-primary-subtle text-primary">
+
+                        <i class="bi bi-bag-check"></i>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-md-6 col-xl-3">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-body d-flex justify-content-between align-items-center">
+
+                    <div>
+
+                        <p class="text-muted mb-1">Average Order Value This Month</p>
+
+                        <h3 class="fw-bold mb-0">₹<?php echo number_format($averageOrderValue, 2); ?></h3>
+
+                    </div>
+
+                    <div class="stat-icon bg-warning-subtle text-warning">
+
+                        <i class="bi bi-receipt"></i>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-md-6 col-xl-3">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-body d-flex justify-content-between align-items-center">
+
+                    <div>
+
+                        <p class="text-muted mb-1">Revenue This Year</p>
+
+                        <h3 class="fw-bold mb-0">₹<?php echo number_format($yearSales, 2); ?></h3>
+
+                    </div>
+
+                    <div class="stat-icon bg-info-subtle text-info">
+
+                        <i class="bi bi-calendar2-check"></i>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="row g-4 mb-5">
+
+        <div class="col-lg-8">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-header bg-white border-0 pt-4 px-4">
+
+                    <h5 class="fw-bold mb-0">Monthly Revenue</h5>
+
+                    <small class="text-muted">₹ revenue per month</small>
+
+                </div>
+
+                <div class="card-body px-4">
+
+                    <div class="analytics-chart">
+
+                        <canvas id="monthlySalesChart" aria-label="Monthly revenue over the last 12 months" role="img"></canvas>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-lg-4">
+
+            <div class="card analytics-card shadow-sm h-100">
+
+                <div class="card-header bg-white border-0 pt-4 px-4">
+
+                    <h5 class="fw-bold mb-0">Order Status</h5>
+
+                    <small class="text-muted">All orders by current status</small>
+
+                </div>
+
+                <div class="card-body px-4">
+
+                    <div class="analytics-chart">
+
+                        <canvas id="orderStatusChart" aria-label="Order counts by status" role="img"></canvas>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <div class="col-12">
+
+            <div class="card analytics-card shadow-sm">
+
+                <div class="card-header bg-white border-0 pt-4 px-4">
+
+                    <div class="d-flex justify-content-between align-items-center">
+
+                        <div>
+
+                            <h5 class="fw-bold mb-1">Top-Selling Products</h5>
+
+                            <small class="text-muted">Ranked by quantity sold, excluding cancelled orders</small>
+
+                        </div>
+
+                        <a href="orders.php" class="btn btn-outline-success btn-sm">View Orders</a>
+
+                    </div>
+
+                </div>
+
+                <div class="card-body px-4">
+
+                    <div class="table-responsive">
+
+                        <table class="table table-hover align-middle mb-0">
+
+                            <thead>
+
+                                <tr>
+                                    <th>Rank</th>
+                                    <th>Product</th>
+                                    <th class="text-end">Quantity Sold</th>
+                                    <th class="text-end">Sales</th>
+                                </tr>
+
+                            </thead>
+
+                            <tbody>
+
+                                <?php if (count($topProducts) > 0): ?>
+
+                                    <?php foreach ($topProducts as $index => $product): ?>
+
+                                        <tr>
+                                            <td><span class="badge bg-success-subtle text-success">#<?php echo $index + 1; ?></span></td>
+                                            <td class="fw-semibold"><?php echo htmlspecialchars($product["product_name"]); ?></td>
+                                            <td class="text-end"><?php echo number_format((float) $product["quantity_sold"], 2); ?></td>
+                                            <td class="text-end fw-semibold">₹<?php echo number_format((float) $product["product_sales"], 2); ?></td>
+                                        </tr>
+
+                                    <?php endforeach; ?>
+
+                                <?php else: ?>
+
+                                    <tr>
+                                        <td colspan="4" class="text-center text-muted py-4">No product sales to display yet.</td>
+                                    </tr>
+
+                                <?php endif; ?>
+
+                            </tbody>
+
+                        </table>
 
                     </div>
 
@@ -1331,6 +1759,83 @@ $pageTitle = "Admin Dashboard | ExotiVeg";
 <script
     src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
 ></script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+<script>
+    const salesChartLabels = <?php echo json_encode($salesChartLabels, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+    const salesChartValues = <?php echo json_encode($salesChartValues, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+    const orderStatusLabels = <?php echo json_encode($orderStatusLabels, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+    const orderStatusValues = <?php echo json_encode($orderStatusValues, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+    const orderStatusColors = <?php echo json_encode($orderStatusChartColors, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+
+    new Chart(document.getElementById("monthlySalesChart"), {
+        type: "line",
+        data: {
+            labels: salesChartLabels,
+            datasets: [{
+                label: "Revenue",
+                data: salesChartValues,
+                borderColor: "#198754",
+                backgroundColor: "rgba(25, 135, 84, 0.12)",
+                fill: true,
+                tension: 0.35,
+                pointRadius: 3,
+                pointHoverRadius: 5
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { intersect: false, mode: "index" },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: function (context) {
+                            return " ₹" + Number(context.parsed.y).toLocaleString("en-IN", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2
+                            });
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: function (value) {
+                            return "₹" + Number(value).toLocaleString("en-IN");
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    new Chart(document.getElementById("orderStatusChart"), {
+        type: "doughnut",
+        data: {
+            labels: orderStatusLabels,
+            datasets: [{
+                data: orderStatusValues,
+                backgroundColor: orderStatusColors,
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: "bottom",
+                    labels: { usePointStyle: true, padding: 16 }
+                }
+            }
+        }
+    });
+</script>
 
 
 </body>

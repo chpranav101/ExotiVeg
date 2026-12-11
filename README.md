@@ -69,6 +69,10 @@ The main objectives of the ExotiVeg project are:
 
 - Admin Login
 - Admin Dashboard
+- Sales Analytics Dashboard
+- Monthly and yearly revenue summaries
+- 12-month revenue trend and order status chart
+- Top-selling product report
 - Product Management
 - Add Products
 - Edit Products
@@ -635,7 +639,6 @@ REST API Integration
 Advanced Product Image Management
 Production Server Deployment
 Cloud Database Integration
-Improved Admin Analytics Dashboard
 🎓 Academic Project
 
 ExotiVeg was developed as an MCA web development project to demonstrate practical implementation of modern web application concepts.
